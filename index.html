@@ -18,18 +18,55 @@
     <textarea id="message" rows="4"></textarea>
     <button type="submit">Разобрать заявку</button>
   </form>
-  <pre id="result" aria-live="polite"></pre>
+  <p id="message-status" role="status"></p>
+  <section id="result" hidden>
+    <p>Тема: <strong id="topic"></strong></p>
+    <p>Черновик ответа. Проверьте его перед отправкой клиенту.</p>
+    <pre id="draft"></pre>
+  </section>
   <script type="module">
+    const TOPIC_NAMES = { delivery: "Доставка", pricing: "Цена", other: "Другое" };
+    const MESSAGES = {
+      ready: "",
+      manual_review: "AI не смог разобрать заявку. Определите тему и напишите ответ вручную.",
+      invalid_input: "Введите текст заявки.",
+    };
+
     const form = document.querySelector("form");
+    const message = document.querySelector("#message");
+    const status = document.querySelector("#message-status");
     const result = document.querySelector("#result");
+    const topic = document.querySelector("#topic");
+    const draft = document.querySelector("#draft");
+    let lastRequest = 0;
+
+    // Тема и черновик заполняются только при ready, в остальных случаях очищаются.
+    function show(text, reply) {
+      const ready = reply?.status === "ready";
+      status.textContent = text;
+      topic.textContent = ready ? TOPIC_NAMES[reply.topic] : "";
+      draft.textContent = ready ? reply.draft : "";
+      result.hidden = !ready;
+    }
+
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const reply = await fetch("/api/triage", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: document.querySelector("#message").value }),
-      });
-      result.textContent = JSON.stringify(await reply.json(), null, 2);
+      const current = ++lastRequest;
+      show("Разбираем заявку…");
+      let reply;
+      try {
+        const response = await fetch("/api/triage", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: message.value }),
+        });
+        reply = await response.json();
+      } catch {
+        reply = null;
+      }
+      // Если уже отправили новую заявку, старый ответ не показываем.
+      if (current !== lastRequest) return;
+      show(MESSAGES[reply?.status] ?? "Сервер не ответил. Попробуйте ещё раз или разберите заявку вручную.", reply);
     });
   </script>
 </body>
